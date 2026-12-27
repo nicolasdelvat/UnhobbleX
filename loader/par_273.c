@@ -54,6 +54,13 @@ static const Addr g_57[] = {
     { 0x28EB83, 0x20CA6C }, { 0x28F080, 0x20CB90 }, { 0x28F8C0, 0x20D2C0 }, { 0x28FB10, 0x20D500 },     // triangle loop, shape test
     { 0x290BA0, 0x2886D0 }, { 0x296D36, 0x28E4BD }, { 0x298D2A, 0x290476 },     // memcpy, CRT floor, its control-word helper
 };
+// 2.7.3.50 regions and where they are in Mirror's Edge's 2.8.0.7 core. The install functions check every call site and patched instruction in them.
+static const Region g_me[] = {
+    { 0x263D60, 0x263E2D, 0u - 0xB10C0 },   // particle copy
+    { 0x26403C, 0x2640C0, 0u - 0xB10C0 },   // calls to the cell-hash build, neighbour search, reorder
+    { 0x284580, 0x285865, 0u - 0xCF380 },   // cell-hash CRC, packet lookup / reorder, cell-hash build, neighbour search
+    { 0x290BA0, 0x290BA1, 0u - 0x47AD0 },   // memcpy
+};
 static int g_build = PAR_273_50;
 void par_273_set_build(int build) { g_build = build; }
 int par_273_build(void) { return g_build; }
@@ -61,7 +68,8 @@ unsigned par_273_rva(unsigned rva)
 {
     if (g_build == PAR_273_50) return rva;
     if (g_build == PAR_273_57) { for (unsigned i = 0; i < sizeof(g_57) / sizeof(g_57[0]); ++i) if (g_57[i].a50 == rva) return g_57[i].a57; return 0; }
-    for (unsigned i = 0; i < sizeof(g_28) / sizeof(g_28[0]); ++i) if (rva >= g_28[i].lo && rva < g_28[i].hi) return rva + g_28[i].delta;
+    const Region* map = g_build == PAR_280_ME ? g_me : g_28; unsigned n = g_build == PAR_280_ME ? sizeof(g_me) / sizeof(g_me[0]) : sizeof(g_28) / sizeof(g_28[0]);
+    for (unsigned i = 0; i < n; ++i) if (rva >= map[i].lo && rva < map[i].hi) return rva + map[i].delta;
     return 0;
 }
 extern void par_273_nbr_install(unsigned char* base, const char* dir);
@@ -501,11 +509,13 @@ static int crc_install(unsigned char* base, unsigned crc, unsigned bit, unsigned
     return 1;
 }
 
-// Mirror's Edge's bundled 2.8.0.7 core (par_280.c) has the same function.
-void par_me_crc_install(unsigned char* base)
+// Mirror's Edge's bundled 2.8.0.7 core (par_280.c) has the same cell hash: table CRC, threaded build, neighbour search and reorder.
+void par_me_fluid_install(unsigned char* base)
 {
-    int ok = crc_install(base, 0x1B5300, 0x1B5200, 0x1B53C5, 0x1B5445, 0);
+    par_273_set_build(PAR_280_ME);
+    int ok = crc_install(base, RVA_CRC, RVA_CRCBIT, R273(0x284745), R273(0x2847C5), 0);
     logf_("par/me: cell-hash CRC %s", g_crc_orig ? "table-driven" : (ok ? "detour failed" : "signature mismatch - original"));
+    par_273_nbr_install(base, g_ctl->dir);
 }
 
 // `base` = the 2.7.3 core, already identified by file size + CRC32 in par.c.
